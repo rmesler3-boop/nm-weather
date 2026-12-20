@@ -105,3 +105,23 @@ pre{white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto}
 .dl .pp.ice{color:var(--frzr)}
 .card.storm.snowy{border-left-color:var(--snow)}
 [data-theme=dark] .ptype.dry, :root:not([data-theme=light]) .ptype.dry{color:#86efac}
+
+/* 2026-12-20 upgrades: Pass hourly gust timeline & Verification fold-out */
+.pgust-sum{font-size:13px;margin:0 0 8px;line-height:1.4}
+.pgust-sum b{color:var(--fg)}
+.pgust-sum .al-txt{color:var(--bad);font-weight:700}
+.pgust-sum .ok-txt{color:var(--good);font-weight:700}
+.vsum{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.vwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.vtable{width:100%;border-collapse:collapse;font-size:12px;min-width:420px}
+.vtable th,.vtable td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.vtable th:first-child,.vtable td:first-child,.vtable th:last-child,.vtable td:last-child{text-align:left}
+.vtable tr.vwet{background:color-mix(in srgb,var(--rain) 9%,transparent)}
+.vbadge{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px}
+.vbadge.ok{background:color-mix(in srgb,var(--good) 18%,transparent);color:#15803d}
+.vbadge.warn{background:color-mix(in srgb,var(--warn) 22%,transparent);color:#b45309}
+.vbadge.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:#b91c1c}
+.vbadge.dry{background:var(--line);color:var(--mut)}
+[data-theme=dark] .vbadge.ok,:root:not([data-theme=light]) .vbadge.ok{color:#86efac}
+[data-theme=dark] .vbadge.warn,:root:not([data-theme=light]) .vbadge.warn{color:#fcd34d}
+[data-theme=dark] .vbadge.bad,:root:not([data-theme=light]) .vbadge.bad{color:#fca5a5}

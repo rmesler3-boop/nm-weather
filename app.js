@@ -242,6 +242,7 @@ function details(k,s){
   <h3 style="margin-top:10px">Pattern notes</h3><ul>${D.hawk_disc.join('')}</ul>
   <details style="margin-top:8px"><summary>NWS El Paso Area Forecast Discussion</summary><pre>${D.afd.replace(/</g,'&lt;')}</pre></details></details>`;
  if(cloud)o+=`<details class="card"><summary>Full 10-day list</summary>${s.days.map(d=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="wxhead">${dayHead(d)}</div><div><span class="ptype ${ptypeOf(d)}">${ptypeLab(d)}</span> · ${pct(d.pop)} chance${amtLine(d)?'. '+amtLine(d):''} · gust ${f(d.gust_mph)} mph</div><div class="chips">${accChips(d)}</div></div>`).join('')}</details>`;
+ o+=verifyFoldout(k);
  o+=`<details class="card"><summary>How this forecast works</summary>
   <p>This app corrects national models (HRRR for days 1–2, GEFS/ECMWF/NBM for days 1–10) with local station and gauge history and terrain. Issued ${D.issued}.</p>
   <p class="muted">Guidance used: HRRR ${D.guidance.hrrr||'n/a'}, NBM ${D.guidance.nbm}, GEFS ${D.guidance.gefs}, ECMWF ${D.guidance.ecmwf}.${D.notes.length?' Notes: '+D.notes.join('; '):''}</p>
@@ -254,12 +255,77 @@ function details(k,s){
   <p class="muted" style="margin-top:8px"><a href="#about">See the Accuracy page</a> for verification scores.</p></details>`;
  return o}
 
+
+function passHourlyGustChart(s){
+ const ph=D.pass_hourly_gust&&D.pass_hourly_gust.hours&&D.pass_hourly_gust.hours.length?D.pass_hourly_gust.hours:
+  (s.hourly||[]).filter(h=>h.gust_cal_mph!=null||h.gust_corr!=null).map(h=>({t:h.t,gust_cal_mph:h.gust_cal_mph??h.gust_corr,wind_mph:h.wind_corr}));
+ if(!ph.length)return '';
+ const th=(D.pass_hourly_gust&&D.pass_hourly_gust.threshold_mph)||(D.thresholds&&D.thresholds.gust_mph)||45;
+ const vals=ph.map(h=>Number(h.gust_cal_mph)||0);
+ const peak=Math.max(...vals), peakIdx=vals.indexOf(peak);
+ const fmtHr=iso=>{const d=new Date(iso);const dw=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()];let hr=d.getHours();const ap=hr>=12?'p':'a';hr=hr%12||12;return dw+' '+hr+ap;};
+ const wins=[];let st=null;
+ ph.forEach((h,i)=>{const v=vals[i];if(v>=th&&st===null)st=i;if((v<th||i===ph.length-1)&&st!==null){wins.push([st,v>=th?i:i-1]);st=null;}});
+ const winTxt=wins.length?'<span class="al-txt">≥'+th+' mph: '+wins.map(([a,b])=>a===b?fmtHr(ph[a].t):fmtHr(ph[a].t)+' → '+fmtHr(ph[b].t)).join(', ')+'</span>'
+  :'<span class="ok-txt">Stays below '+th+' mph over the next '+ph.length+' h</span>';
+ const W=380,H=210,l=44,r=14,t=16,b=42,n=ph.length,pw=W-l-r,phH=H-t-b;
+ const N=nice(0,Math.max(peak+6,th+10),5);
+ const xAt=i=>l+(n>1?i*pw/(n-1):pw/2), yAt=v=>t+phH-(v-N.lo)/(N.hi-N.lo)*phH;
+ let g='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" class="ch" aria-label="San Augustin Pass hourly calibrated gusts">';
+ for(let v=N.lo;v<=N.hi+1e-9;v+=N.st){const y=yAt(v);g+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+y+'" y2="'+y+'" class="grid"/><text x="'+(l-5)+'" y="'+(y+3)+'" text-anchor="end">'+Math.round(v)+'</text>';}
+ g+='<line x1="'+l+'" x2="'+l+'" y1="'+t+'" y2="'+(t+phH)+'" class="axis"/><line x1="'+l+'" x2="'+(W-r)+'" y1="'+(t+phH)+'" y2="'+(t+phH)+'" class="axis"/>';
+ g+='<text class="at" transform="translate(12 '+(t+phH/2)+') rotate(-90)" text-anchor="middle">Gust (mph)</text>';
+ const yTh=yAt(th);
+ g+='<rect x="'+l+'" y="'+t+'" width="'+pw+'" height="'+Math.max(0,yTh-t)+'" fill="#dc2626" opacity="0.07"/>';
+ g+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+yTh+'" y2="'+yTh+'" stroke="#dc2626" stroke-dasharray="4 3" stroke-width="1.3"/>';
+ g+='<text x="'+(W-r-2)+'" y="'+(yTh-4)+'" text-anchor="end" style="fill:#dc2626;font-weight:700;font-size:9.5px">'+th+' mph alert</text>';
+ const pts=vals.map((v,i)=>xAt(i).toFixed(1)+','+yAt(v).toFixed(1));
+ g+='<polygon points="'+l+','+(t+phH)+' '+pts.join(' ')+' '+xAt(n-1).toFixed(1)+','+(t+phH)+'" fill="#f59e0b" opacity="0.18"/>';
+ g+='<polyline fill="none" stroke="#f59e0b" stroke-width="2.2" points="'+pts.join(' ')+'"/>';
+ vals.forEach((v,i)=>{if(v>=th)g+='<circle cx="'+xAt(i).toFixed(1)+'" cy="'+yAt(v).toFixed(1)+'" r="2.7" fill="#dc2626"/>';});
+ g+='<circle cx="'+xAt(peakIdx).toFixed(1)+'" cy="'+yAt(peak).toFixed(1)+'" r="4" fill="'+(peak>=th?'#dc2626':'#f59e0b')+'" stroke="#fff" stroke-width="1.2"/>';
+ const step=Math.max(1,Math.round(n/7));
+ ph.forEach((h,i)=>{if(i%step===0||i===n-1){const x=xAt(i).toFixed(1);g+='<line x1="'+x+'" x2="'+x+'" y1="'+(t+phH)+'" y2="'+(t+phH+4)+'" class="axis"/><text x="'+x+'" y="'+(t+phH+15)+'" text-anchor="middle" style="font-size:8.8px">'+fmtHr(h.t)+'</text>';}});
+ g+='</svg>';
+ return '<div class="sec">Next 48 hours — Pass gust timeline</div><div class="card"><p class="pgust-sum">'+winTxt+'<br>Peak <b>'+Math.round(peak)+' mph</b> around '+fmtHr(ph[peakIdx].t)+' (HRRR-calibrated vs WSM05).</p>'+g+'<p class="muted" style="margin:6px 0 0">Days 1–2 hourly calibrated gusts (4.1 + 1.30 × HRRR local gust). Red dots mark hours at or above the '+th+' mph alert line.</p></div>';
+}
+
+function verifyFoldout(k){
+ const rows=(D.verify_recent||[]).filter(r=>r.site===k);
+ if(!rows.length)return '';
+ const wet=rows.filter(r=>r.rained===true);
+ const popScored=rows.filter(r=>r.pop_ok!==null&&r.pop_ok!==undefined);
+ const popHits=popScored.filter(r=>r.pop_ok===true).length;
+ const inLik=wet.filter(r=>r.in_likely===true).length;
+ const inCr=wet.filter(r=>r.in_could_reach===true).length;
+ const fmtIn=v=>v==null?'—':Number(v).toFixed(2)+'″';
+ const fmtRng=r=>{
+  if(r.likely_lo_in!=null&&r.likely_hi_in!=null){
+   return Number(r.likely_lo_in).toFixed(2)+'–'+Number(r.likely_hi_in).toFixed(2)+'″'+(r.could_reach_in!=null?' / '+Number(r.could_reach_in).toFixed(2)+'″':'');
+  }
+  return r.expected_in!=null?'exp '+fmtIn(r.expected_in):'—';
+ };
+ const badge=r=>{
+  if(r.rained===true){
+   if(r.in_likely===true)return '<span class="vbadge ok">✓ Inside likely</span>';
+   if(r.likely_lo_in!=null&&r.obs_in!=null&&r.obs_in<r.likely_lo_in)return '<span class="vbadge dry">↓ Below floor</span>';
+   if(r.in_could_reach===true)return '<span class="vbadge warn">↗ Under could-reach</span>';
+   return '<span class="vbadge warn">Wet</span>';
+  }
+  if(r.pop_ok===true)return '<span class="vbadge dry">✓ Dry</span>';
+  if(r.pop_ok===false)return '<span class="vbadge bad">False alarm</span>';
+  return '<span class="vbadge dry">Dry</span>';
+ };
+ const trs=rows.slice(0,21).map(r=>'<tr class="'+(r.rained?'vwet':'')+'"><td>'+r.date.slice(5)+'</td><td>'+(r.pop_pct!=null?Math.round(r.pop_pct)+'%':'—')+'</td><td>'+fmtRng(r)+'</td><td title="'+(r.obs_name||'').replace(/"/g,'')+'">'+fmtIn(r.obs_in)+'</td><td>'+badge(r)+'</td></tr>').join('');
+ return '<details class="card"><summary>Recent verification &amp; accuracy ('+rows.length+' days)</summary><div class="vsum"><span class="chip">PoP accuracy: '+(popScored.length?popHits+'/'+popScored.length+' ('+Math.round(100*popHits/popScored.length)+'%)':'—')+'</span><span class="chip r">Wet days: '+wet.length+'</span>'+(wet.length?'<span class="chip">In likely: '+inLik+'/'+wet.length+' · Under could-reach: '+inCr+'/'+wet.length+'</span>':'')+'</div><div class="vwrap"><table class="vtable"><thead><tr><th>Date</th><th>PoP</th><th>Likely / could reach</th><th>Observed</th><th>Result</th></tr></thead><tbody>'+trs+'</tbody></table></div><p class="muted" style="margin:8px 0 0">Morning-of forecasts scored against nearest active gauge (6am–6am MT). Wet days highlighted.</p></details>';
+}
 function passView(){const s=D.sites.san_augustin_pass,a=D.pass_alert,T=D.thresholds;
  return hero('san_augustin_pass',s)+
   `<div class="status ${a.alert?'al':'ok'}"><b>${a.alert?'⚠️ ALERT':'✓ No alerts'}</b>
    ${a.alert?a.reasons.map(r=>`<div style="font-weight:500;margin-top:4px">${r}</div>`).join(''):'No high wind, low visibility, snow, freezing rain or sleet forecast in the next 10 days.'}</div>
   ${a.near.length?`<div class="card note"><h3>Near threshold (not an alert)</h3>${a.near.map(x=>`<div>${x}</div>`).join('')}</div>`:''}
-  <div class="card"><p class="muted" style="margin:0">Alerts fire for: gusts ≥${T.gust_mph} mph, sustained ≥${T.wind_mph} mph, visibility under ${T.vis_mi} mi, any snow, freezing rain or sleet.</p></div>
+  <div class="card"><p class="muted" style="margin:0">Alerts fire for: gusts ≥${T.gust_mph} mph, sustained ≥${T.wind_mph} mph, visibility under ${T.vis_mi} mi (days 1–2 require HRRR + NBM agreement), any snow, freezing rain or sleet.</p></div>
+  ${passHourlyGustChart(s)}
   ${whatMatters('san_augustin_pass',s)}
   ${organLikelyNote('san_augustin_pass')}
   ${details('san_augustin_pass',s)}`}
