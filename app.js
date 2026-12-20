@@ -403,23 +403,68 @@ function aboutView(){const t=(rows,cols,hd)=>`<table><tr>${hd.map(h=>`<th>${h}</
 
 /* ---- Maps ---- */
 let MAP=null,timer=null;
-function mapsView(){return `<div class="sec">Maps</div><div class="mapctl"><button id="mRadar" class="on">Radar</button><button id="mSat">Satellite</button><button id="mQpf">Forecast rain</button><button id="mPlay">⏸</button><input type="range" id="mSlide" min="0" max="0" value="0"><span id="mTime" class="muted"></span></div><div id="map"></div><div id="mLeg" class="mapleg"></div><p class="muted">Radar: RainViewer. Forecast rain: ${D.qpf_map?D.qpf_map.source:''} (6-hour totals). Satellite: NASA GIBS GOES-East IR. Base © OpenStreetMap.</p>`}
+const PTYPE_WMS='https://opengeo.ncep.noaa.gov/geoserver/conus/conus_pcpn_typ/ows';
+const PTYPE_LEG=[['Rain (warm stratiform)','#0450a4'],['Snow','#c8c8c8'],['Convective rain','#ff3232'],['Hail','#960096'],['Rain (cool stratiform)','#6effff'],['Tropical stratiform rain','#00f900'],['Tropical convective rain','#009700']];
+function mapsView(){return `<div class="sec">Maps</div>
+<div class="maplayers" role="tablist" aria-label="Map layer"><button id="mRadar" class="on">Live radar · precip type</button><button id="mRefl">Radar reflectivity</button><button id="mSat">Satellite</button><button id="mQpf">Forecast precip</button><button id="mWind">Wind gusts</button></div>
+<div class="mapplay">
+ <div class="mapbtns"><button id="mPrev" aria-label="Previous frame" title="Previous frame">⏮</button><button id="mPlay" class="playbtn" aria-label="Pause">⏸ Pause</button><button id="mNext" aria-label="Next frame" title="Next frame">⏭</button><button id="mSpeed" aria-label="Playback speed" title="Playback speed">1x</button><button id="mReset" aria-label="Reset view" title="Reset view">⟲ Reset view</button></div>
+ <div class="mapscrub"><input type="range" id="mSlide" min="0" max="0" value="0" aria-label="Frame"><span id="mCount" class="muted"></span></div>
+ <div class="mtimepill"><span id="mLayerTag"></span><b id="mTime"></b><span id="mExtra" class="muted"></span></div>
+</div>
+<div id="map"></div><div id="mLeg" class="mapleg"></div><p class="muted" id="mNote"></p>`}
 async function initMap(){if(!window.L){setTimeout(initMap,200);return}
- MAP=L.map('map',{zoomControl:true}).setView([32.7,-106.1],8);
- L.tileLayer(`https://tile.openstreetmap.org/{z}/{x}/{y}.png`,{attribution:'© OpenStreetMap contributors',maxZoom:12}).addTo(MAP);
- Object.entries(D.points).forEach(([k,p])=>L.marker([p.lat,p.lon]).addTo(MAP).bindPopup(`<b>${p.name}</b><br>${D.sites[k].days[0].hi||''}°/${D.sites[k].days[0].lo||''}° · rain ${pct(D.sites[k].days[0].pop)}`));
+ if(MAP){try{MAP.remove()}catch(e){}MAP=null}
+ MAP=L.map('map',{zoomControl:true,scrollWheelZoom:true}).setView([32.7,-106.1],8);
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:12}).addTo(MAP);
+ const pts=Object.entries(D.points).map(([k,p])=>L.marker([p.lat,p.lon]).addTo(MAP).bindPopup(`<b>${p.name}</b><br>${D.sites[k].days[0].hi||''}°/${D.sites[k].days[0].lo||''}° · rain ${pct(D.sites[k].days[0].pop)}`));
+ const HOME={c:[32.7,-106.1],z:8};
  let rv=null;try{rv=await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json()}catch(e){}
- const modes={radar:()=>rv?rv.radar.past.map(f=>({t:new Date(f.time*1000),layer:()=>L.tileLayer(`${rv.host}${f.path}/256/{z}/{x}/{y}/4/1_1.png`,{opacity:.7,maxNativeZoom:7,maxZoom:12})})):[],
+ let ptTimes=[];try{const x=await (await fetch(PTYPE_WMS+'?service=WMS&version=1.3.0&request=GetCapabilities')).text();const m=x.match(/<Dimension[^>]*name="time"[^>]*>([^<]*)</);if(m)ptTimes=m[1].split(',').map(s=>s.trim()).filter(Boolean)}catch(e){}
+ const W=D.wind_map;
+ const modes={
+  radar:()=>{const out=[];let last=-1e15;ptTimes.forEach(iso=>{const t=new Date(iso);if(t-last>=10*60e3-1e3){last=t;out.push({t,layer:()=>L.tileLayer.wms(PTYPE_WMS,{layers:'conus_pcpn_typ',format:'image/png',transparent:true,version:'1.1.1',time:iso,opacity:.8,attribution:'NOAA MRMS precip type'})})}});const li=ptTimes[ptTimes.length-1];if(li&&(!out.length||out[out.length-1].t<new Date(li)))out.push({t:new Date(li),layer:()=>L.tileLayer.wms(PTYPE_WMS,{layers:'conus_pcpn_typ',format:'image/png',transparent:true,version:'1.1.1',time:li,opacity:.8,attribution:'NOAA MRMS precip type'})});return out.slice(-13)},
+  refl:()=>rv?rv.radar.past.map(f=>({t:new Date(f.time*1000),layer:()=>L.tileLayer(`${rv.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,{opacity:.7,maxNativeZoom:7,maxZoom:12,attribution:'RainViewer'})})):[],
   sat:()=>{const now=Date.now(),out=[];for(let k=8;k>=0;k--){const t=new Date(Math.floor((now-50*60e3-k*20*60e3)/600e3)*600e3);const iso=t.toISOString().slice(0,17)+'00Z';out.push({t,layer:()=>L.tileLayer(`https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/${iso}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`,{opacity:.65,maxNativeZoom:6,maxZoom:12})})}return out},
-  qpf:()=>D.qpf_map?D.qpf_map.frames.map(f=>({t:new Date(f.start+'Z'),t1:new Date(f.end+'Z'),layer:()=>L.imageOverlay(f.file,[[D.qpf_map.bounds.s,D.qpf_map.bounds.w],[D.qpf_map.bounds.n,D.qpf_map.bounds.e]],{opacity:.8})})):[]};
- let frames=[],idx=0,cur=null,playing=true;const sl=document.getElementById('mSlide'),tl=document.getElementById('mTime');
+  qpf:()=>D.qpf_map?D.qpf_map.frames.map(f=>({t:new Date(f.start+'Z'),t1:new Date(f.end+'Z'),layer:()=>L.imageOverlay(f.file,[[D.qpf_map.bounds.s,D.qpf_map.bounds.w],[D.qpf_map.bounds.n,D.qpf_map.bounds.e]],{opacity:.8})})):[],
+  wind:()=>W&&W.frames?W.frames.map(f=>({t:new Date(f.start),t1:new Date(f.end),f,layer:()=>L.imageOverlay(f.file,[[W.bounds.s,W.bounds.w],[W.bounds.n,W.bounds.e]],{opacity:.85})})):[]};
+ const names={radar:'Precip type radar',refl:'Radar reflectivity',sat:'Satellite IR',qpf:'Forecast precip',wind:'Wind gusts (HRRR)'};
+ const ids={radar:'mRadar',refl:'mRefl',sat:'mSat',qpf:'mQpf',wind:'mWind'};
+ const notes={radar:'Live precip-type radar: NOAA MRMS 1-km Radar Precipitation Type (updated about every 2 min; frames ~10 min apart, last ~2 h). MRMS classes are rain, snow, convective rain and hail; it does not separate sleet or freezing rain. Drag to pan, pinch or scroll to zoom. Base © OpenStreetMap.',
+  refl:'Radar reflectivity: RainViewer (Universal Blue; snow shown in pale blue/gray tones). Base © OpenStreetMap.',
+  sat:'Satellite: NASA GIBS GOES-East infrared. Base © OpenStreetMap.',
+  qpf:'Forecast precip: '+(D.qpf_map?D.qpf_map.source:'')+' (6-hour totals). Base © OpenStreetMap.',
+  wind:W?`Wind gusts: ${W.source}. ${W.note||''} Base © OpenStreetMap.`:'Wind gust map unavailable.'};
+ let frames=[],idx=0,cur=null,playing=true,mode='radar',speed=1;const sl=document.getElementById('mSlide'),tl=document.getElementById('mTime');
  const fmt=d=>d.toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit',timeZone:'America/Denver'});
- function draw(i){idx=i;sl.value=i;if(cur)MAP.removeLayer(cur);if(!frames.length){tl.textContent='No frames available';return}cur=frames[i].layer().addTo(MAP);tl.textContent=frames[i].t1?`${fmt(frames[i].t)} → ${fmt(frames[i].t1)} MT`:fmt(frames[i].t)+' MT'}
- function set(m){['mRadar','mSat','mQpf'].forEach(b=>document.getElementById(b).classList.toggle('on',b==({radar:'mRadar',sat:'mSat',qpf:'mQpf'})[m]));frames=modes[m]();sl.max=Math.max(0,frames.length-1);draw(m=='qpf'?0:Math.max(0,frames.length-1));
-  document.getElementById('mLeg').innerHTML=m=='qpf'&&D.qpf_map?'6-h rain (in): '+D.qpf_map.legend.map(([v,c])=>`<span style="background:rgba(${c[0]},${c[1]},${c[2]},.9)">≥${v}</span>`).join(''):(m=='radar'?'Radar reflectivity (light → heavy)':'Infrared satellite (brighter = colder tops)')}
- document.getElementById('mRadar').onclick=()=>set('radar');document.getElementById('mSat').onclick=()=>set('sat');document.getElementById('mQpf').onclick=()=>set('qpf');
- sl.oninput=()=>draw(+sl.value);document.getElementById('mPlay').onclick=e=>{playing=!playing;e.target.textContent=playing?'⏸':'▶'};
- clearInterval(timer);timer=setInterval(()=>{if(playing&&frames.length>1)draw((idx+1)%frames.length)},900);set('radar')}
+ const fmtT=d=>d.toLocaleString('en-US',{hour:'numeric',timeZone:'America/Denver'});
+ const day=d=>d.toLocaleDateString('en-US',{timeZone:'America/Denver'});
+ function draw(i){const cnt=document.getElementById('mCount'),ex=document.getElementById('mExtra');
+  if(!frames.length){idx=0;sl.value=0;if(cur){MAP.removeLayer(cur);cur=null}tl.textContent='No frames available';cnt.textContent='';ex.textContent='';return}
+  idx=(i+frames.length)%frames.length;sl.value=idx;if(cur)MAP.removeLayer(cur);const f=frames[idx];cur=f.layer().addTo(MAP);
+  tl.textContent=f.t1?`${fmt(f.t)} → ${day(f.t)===day(f.t1)?fmtT(f.t1):fmt(f.t1)} MST`:fmt(f.t)+' MST';
+  cnt.textContent=`${idx+1}/${frames.length}`;
+  if(mode==='wind'&&f.f){ex.textContent=`Pass forecast ${f.f.pass_forecast_mph!=null?Math.round(f.f.pass_forecast_mph)+' mph':'n/a'} · map max ${Math.round(f.f.domain_max_mph)} mph`;ex.classList.toggle('alert',!!f.f.alert_area)}else{ex.textContent='';ex.classList.remove('alert')}}
+ function legend(m){const g=document.getElementById('mLeg');
+  if(m==='radar')g.innerHTML='<span class="legttl">Precip type</span>'+PTYPE_LEG.map(([n,c])=>`<span class="pt"><i style="background:${c}"></i>${n}</span>`).join('');
+  else if(m==='qpf'&&D.qpf_map)g.innerHTML='<span class="legttl">6-h precip (in)</span>'+D.qpf_map.legend.map(([v,c])=>`<span style="background:rgba(${c[0]},${c[1]},${c[2]},.9)">≥${v}</span>`).join('');
+  else if(m==='wind'&&W)g.innerHTML='<span class="legttl">Gust (mph), raw HRRR</span>'+W.legend.map(([v,c])=>`<span class="${v>=45?'alertgust':''}" style="background:rgba(${c[0]},${c[1]},${c[2]},${Math.max(.55,c[3]/255)});${v>=55?'color:#fff':''}">${v}+</span>`).join('')+'<span class="legnote">Dark red/purple ≥45 mph = Pass alert level (white outline on map)</span>';
+  else if(m==='refl')g.innerHTML='<span class="legttl">Reflectivity (dBZ)</span><span class="grad refl"></span><span class="legscale"><i>10</i><i>20</i><i>30</i><i>40</i><i>50</i><i>60</i></span><span class="legnote">snow: pale blue → blue → gray</span>';
+  else g.innerHTML='<span class="legttl">Infrared satellite</span> brighter = colder cloud tops'}
+ function setPlay(p){playing=p;const b=document.getElementById('mPlay');b.textContent=playing?'⏸ Pause':'▶ Play';b.setAttribute('aria-label',playing?'Pause':'Play')}
+ function restart(){clearInterval(timer);timer=setInterval(()=>{if(playing&&frames.length>1&&document.getElementById('map'))draw(idx+1)},speed===2?450:900)}
+ function home(){MAP.invalidateSize();if(mode==='wind'&&W)MAP.fitBounds([[W.bounds.s,W.bounds.w],[W.bounds.n,W.bounds.e]],{padding:[4,4],animate:false});else MAP.setView(HOME.c,HOME.z,{animate:false})}
+ function set(m){mode=m;Object.entries(ids).forEach(([k,b])=>document.getElementById(b).classList.toggle('on',k===m));frames=modes[m]();sl.max=Math.max(0,frames.length-1);
+  document.getElementById('mLayerTag').textContent=names[m];pts.forEach(p=>{if(m==='wind')MAP.removeLayer(p);else if(!MAP.hasLayer(p))p.addTo(MAP)});home();
+  draw(m==='qpf'||m==='wind'?0:Math.max(0,frames.length-1));legend(m);document.getElementById('mNote').textContent=notes[m]}
+ Object.entries(ids).forEach(([k,b])=>document.getElementById(b).onclick=()=>set(k));
+ sl.oninput=()=>{setPlay(false);draw(+sl.value)};
+ document.getElementById('mPlay').onclick=()=>setPlay(!playing);
+ document.getElementById('mPrev').onclick=()=>{setPlay(false);draw(idx-1)};
+ document.getElementById('mNext').onclick=()=>{setPlay(false);draw(idx+1)};
+ document.getElementById('mSpeed').onclick=e=>{speed=speed===1?2:1;e.target.textContent=speed+'x';e.target.classList.toggle('on',speed===2);restart()};
+ document.getElementById('mReset').onclick=home;
+ restart();setPlay(true);set('radar')}
 
 /* ---- Router ---- */
 function route(){const h=(location.hash||'#wsmr_hawk').slice(1);const sel=document.getElementById('loc');clearInterval(timer);

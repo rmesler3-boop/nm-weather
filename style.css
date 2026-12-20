@@ -125,3 +125,36 @@ pre{white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto}
 [data-theme=dark] .vbadge.ok,:root:not([data-theme=light]) .vbadge.ok{color:#86efac}
 [data-theme=dark] .vbadge.warn,:root:not([data-theme=light]) .vbadge.warn{color:#fcd34d}
 [data-theme=dark] .vbadge.bad,:root:not([data-theme=light]) .vbadge.bad{color:#fca5a5}
+
+/* 2026-12-20 maps upgrade: layer switcher, playback controls, precip-type radar legend */
+.maplayers{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 6px}
+.maplayers button,.mapbtns button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:8px 12px;font-size:14px;cursor:pointer;touch-action:manipulation}
+.maplayers button.on,.mapbtns button.on{border-color:var(--acc);color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 25%,transparent)}
+.mapplay{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;margin:0 0 8px}
+.mapbtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.mapbtns button{min-width:44px;font-size:16px}
+.mapbtns .playbtn{min-width:96px;font-weight:700;background:var(--acc);color:#fff;border-color:var(--acc)}
+.mapbtns #mReset{margin-left:auto;font-size:13px}
+.mapscrub{display:flex;align-items:center;gap:8px;margin-top:6px}
+.mapscrub input[type=range]{flex:1;min-width:120px;height:32px;accent-color:var(--acc)}
+.mapscrub #mCount{font-size:12px;min-width:38px;text-align:right}
+.mtimepill{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin-top:6px;padding:6px 10px;border-radius:10px;background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.mtimepill #mLayerTag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--acc)}
+.mtimepill #mTime{font-size:16px}
+.mtimepill #mExtra{font-size:12px}
+.mtimepill #mExtra.alert{color:var(--bad);font-weight:700}
+.mapleg{align-items:center;max-width:100%;overflow-wrap:anywhere}
+.mapleg .legttl{font-weight:700;color:var(--fg);padding:1px 2px}
+.mapleg span.pt{display:inline-flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--line);color:var(--fg);padding:1px 6px}
+.mapleg span.pt i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #64748b}
+.mapleg span.alertgust{outline:2px solid var(--fg);outline-offset:-2px;font-weight:800}
+.mapleg .legnote{background:transparent;color:var(--mut);padding:1px 2px}
+.mapleg .grad{display:inline-block;width:min(220px,60vw);height:12px;border-radius:6px;padding:0}
+.mapleg .grad.refl{background:linear-gradient(90deg,#8fffff,#6fdfff,#4fafff,#3f9fff,#2f8fff,#0f6fff,#005fff,#004fff)}
+.mapleg .legscale{display:inline-flex;justify-content:space-between;width:min(220px,60vw);background:transparent;color:var(--mut);padding:0}
+.mapleg .legscale i{font-style:normal}
+@media (max-width:420px){
+  .maplayers button{flex:1 1 30%;padding:8px 6px;font-size:13px}
+  .mapbtns #mReset{margin-left:0}
+  .mtimepill #mTime{font-size:15px}
+}
