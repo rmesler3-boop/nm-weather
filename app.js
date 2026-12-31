@@ -123,6 +123,58 @@ function hero(k,s){const n=s.now||{},d1=s.days[0],h0=(s.hourly||[])[0]||{};const
  <div class="cond">${n.text||h0.short||''}</div><div class="hl">H ${d1.hi||'—'}° · L ${d1.lo||'—'}°${n.wind_mph!=null?` · Wind ${Math.round(n.wind_mph)}${n.gust_mph?' g'+Math.round(n.gust_mph):''} mph`:''}</div>
  <div class="src">${n.station?`Now: ${n.station}, ${ago(n.time)}`:'Current obs unavailable; showing forecast'} · Updated ${D.issued}</div></div>`}
 
+function homeStationCard(k,s){
+ try{
+  if(k!=='wsmr_hawk')return '';
+  const h=s.home_station;if(!h)return '';
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const defs=[
+   ['tempf','Temperature','°F',1],['feelsLike','Feels like','°F',1],
+   ['humidity','Humidity','%',0],['dewPoint','Dew point','°F',1],
+   ['windspeedmph','Wind',' mph',1],['windgustmph','Gust',' mph',1],
+   ['maxdailygust','Max gust today',' mph',1],
+   ['solarradiation','Solar radiation',' W/m²',0],['uv','UV index','',0]
+  ];
+  const en=h.enabled_optional||{};
+  if(en.pressure===true)defs.push(['baromrelin','Relative pressure',' inHg',2],['baromabsin','Station pressure',' inHg',2]);
+  if(en.winddir===true)defs.push(['winddir','Wind direction','°',0]);
+  if(en.rain===true)defs.push(['hourlyrainin','Hourly rain','″',2],['eventrainin','Event rain','″',2],['dailyrainin','Rain today','″',2],['weeklyrainin','Rain this week','″',2],['monthlyrainin','Rain this month','″',2],['yearlyrainin','Rain this year','″',2],['totalrainin','Total rain','″',2]);
+  const v=h.readings||{};
+  const time=h.observed_at?new Date(h.observed_at):null;
+  const valid=time&&!Number.isNaN(time.getTime());
+  const limit=Number(h.stale_after_minutes)||20;
+  const age=valid?(Date.now()-time.getTime())/60000:Infinity;
+  const stale=h.stale===true||age>limit||age< -10;
+  const observed=valid?time.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Denver'})+' MT':'';
+  const cells=defs.filter(([key])=>typeof v[key]==='number'&&Number.isFinite(v[key])).map(([key,label,unit,d])=>`<div><div class="muted">${label}</div><div class="home-value">${esc(v[key].toFixed(d)+unit)}</div></div>`).join('');
+  return `<section class="card home-station" id="home-station"><div class="home-head"><h3>Home station (backyard, live)</h3><span id="home-station-status" class="chip${stale?' w':''}">${!cells?'Unavailable':stale?'Stale':'Live'}</span></div>
+  ${observed?`<div class="muted">Observed ${esc(observed)}</div>`:''}
+  ${stale&&cells?`<div id="home-station-stale" class="muted home-stale">${esc(h.message||'This reading may be out of date.')}</div>`:''}
+  ${cells?`<div class="home-grid">${cells}</div>`:`<p class="muted">${esc(h.message||'Home station readings are temporarily unavailable.')}</p>`}
+  ${h.calibration_note?`<div class="muted" style="margin-top:10px">${esc(h.calibration_note)}</div>`:''}</section>`;
+ }catch(e){return ''}
+}
+
+function updateHomeStationStatus(){
+ try{
+  const card=document.getElementById('home-station');
+  const h=D&&D.sites&&D.sites.wsmr_hawk&&D.sites.wsmr_hawk.home_station;
+  if(!card||!h||!h.observed_at)return;
+  const age=(Date.now()-new Date(h.observed_at).getTime())/60000;
+  if(h.stale||age>(Number(h.stale_after_minutes)||20)){
+   const badge=document.getElementById('home-station-status');
+   if(badge){badge.textContent='Stale';badge.classList.add('w')}
+   if(!document.getElementById('home-station-stale')){
+    const p=document.createElement('div');p.id='home-station-stale';p.className='muted home-stale';
+    p.textContent='This reading may be out of date.';
+    const grid=card.querySelector('.home-grid');card.insertBefore(p,grid||null);
+   }
+  }
+ }catch(e){}
+}
+setInterval(updateHomeStationStatus,30000);
+document.addEventListener('visibilitychange',updateHomeStationStatus);
+
 function stormAmt(st){const sn=st.snow_in||0,ice=st.ice_in||0;
  if(sn>=0.05) return `Snow: ${f(sn,1)}″ of snow`+(st.mean_in?` (expected liquid ${f(st.mean_in,2)}″)`:'')+`, peak chance ${st.peak_pop}%`;
  if(ice>=0.01) return `Ice ${f(ice,2)}″, expected liquid ${f(st.mean_in,2)}″, peak chance ${st.peak_pop}%`;
@@ -333,7 +385,7 @@ function passView(){const s=D.sites.san_augustin_pass,a=D.pass_alert,T=D.thresho
 function locView(k){
  if(k==='san_augustin_pass')return passView();
  const s=D.sites[k], cloud=k==='cloudcroft';
- return hero(k,s)+alertBanner(k,s)+`<div class="sec">What matters</div>`+whatMatters(k,s)
+ return hero(k,s)+homeStationCard(k,s)+alertBanner(k,s)+`<div class="sec">What matters</div>`+whatMatters(k,s)
   +nowcastCard(k)+hourStrip(s)
   +(cloud?weekendCards(s):`<div class="sec">Upcoming storms</div>`+stormCards(k))
   +(cloud?'':tenDay(s))
